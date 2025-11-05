@@ -1,0 +1,129 @@
+Medilens AI Medical Report Analyzer
+
+This is a serverless AWS project that analyzes medical reports. A user can upload a PDF or image of a medical report, and the system uses AI to extract key information, such as medical conditions, medications, and test results, and then emails a summary to the user.
+
+Project Goal
+
+The goal of this project was to learn and implement a secure, cost-effective, and scalable serverless architecture on AWS for processing and analyzing sensitive documents.
+
+Architecture
+
+This project is 100% serverless and built to use the AWS Free Tier.
+
+The workflow is as follows:
+
+Frontend: A static index.html website hosted in an S3 bucket.
+
+API Gateway: A single POST /analyze endpoint acts as the front door for the application.
+
+Lambda 1 (GetPresignedUploadURLFunction): The API Gateway triggers this function. It:
+
+Logs the request.
+
+Generates a unique ReportID.
+
+Creates a pre-signed S3 URL, which is a secure, one-time link to upload a file.
+
+Returns this URL to the frontend.
+
+Frontend (Upload): The frontend JavaScript receives the URL and uploads the user's file directly to a private S3 Upload Bucket.
+
+S3 Event: The file upload triggers an S3 event, which invokes the next Lambda function.
+
+Lambda 2 (StartDocumentAnalysisFunction): This function (which you have in your list):
+
+Is triggered by the S3 event.
+
+Gets the bucket and key of the new file.
+
+Starts an analysis job with Amazon Textract (to get text from the PDF/image).
+
+Textract & SNS (Not shown, but good to add): Once Textract is finished, it publishes a message to an SNS Topic.
+
+Lambda 3 (ProcessTextractResultsFunction):
+
+This function is subscribed to the SNS topic.
+
+It parses the Textract results to get the raw text.
+
+It sends this text to Amazon Comprehend Medical to extract entities (diagnoses, medications, etc.).
+
+It stores the final, structured results in a DynamoDB table.
+
+It uses Amazon SES (Simple Email Service) to email the findings to the user.
+
+How to Deploy
+
+To deploy this project, you will need an AWS account.
+
+1. Backend Setup
+
+S3: Create two private S3 buckets:
+
+your-upload-bucket-name: This is where files will be uploaded. Configure its CORS policy.
+
+your-website-bucket-name: This is for hosting the frontend.
+
+DynamoDB: Create a DynamoDB table.
+
+Table name: MedicalReports
+
+Partition key: ReportID (String)
+
+SES: Verify an email address in Amazon SES that you will use to send notification emails.
+
+Lambda Functions: Create the following Lambda functions from the code in the /backend-lambda folder.
+
+GetPresignedUploadURLFunction:
+
+Trigger: API Gateway (see below).
+
+Environment Variable: UPLOAD_BUCKET_NAME (set this to your upload bucket's name).
+
+IAM Role: Needs s3:PutObject permissions for the upload bucket.
+
+StartDocumentAnalysisFunction:
+
+Trigger: S3 PutObject event from your upload bucket.
+
+IAM Role: Needs textract:StartDocumentAnalysis permissions.
+
+ProcessTextractResultsFunction:
+
+Trigger: An SNS topic (that Textract publishes to).
+
+IAM Role: Needs comprehendmedical:DetectEntitiesV2, dynamodb:PutItem, and ses:SendEmail permissions.
+
+2. API Gateway
+
+Create a new REST API.
+
+Create a resource /analyze with a POST method.
+
+Integrate this POST method with your GetPresignedUploadURLFunction Lambda function.
+
+Enable CORS for your API.
+
+Deploy your API to a stage (e.g., prod). Note the Invoke URL.
+
+3. Frontend Setup
+
+Open the frontend/index.html file.
+
+Find the const API_GATEWAY_URL variable and paste your API's Invoke URL from the previous step.
+
+Upload the modified index.html to your your-website-bucket-name S3 bucket.
+
+Make the file public (or enable S3 Static Website Hosting).
+
+Usage
+
+Open the URL for your S3-hosted index.html file.
+
+Enter a recipient email address.
+
+Choose a PDF or image of a medical report.
+
+Click "Analyze File".
+
+After a few moments, the pipeline will complete, and you will receive an email with the results.
