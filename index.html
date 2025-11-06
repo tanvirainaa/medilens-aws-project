@@ -1,0 +1,208 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>AI Document Analyzer (File Upload)</title>
+    <style>
+        body { 
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; 
+            max-width: 600px;
+            margin: 40px auto; 
+            padding: 30px; 
+            border: 1px solid #e0e0e0; 
+            border-radius: 12px; 
+            box-shadow: 0 4px 8px rgba(0,0,0,0.05);
+            background-color: #f9f9f9;
+        }
+        h2 { 
+            color: #1a73e8; 
+            text-align: center; 
+            margin-bottom: 25px; 
+            border-bottom: 2px solid #1a73e8;
+            padding-bottom: 10px;
+        }
+        label { 
+            display: block; 
+            margin-top: 15px; 
+            font-weight: 600; 
+            color: #333;
+        }
+        input[type="email"], input[type="file"] { 
+            width: 100%; 
+            padding: 10px; 
+            margin-top: 5px; 
+            box-sizing: border-box; 
+            border: 1px solid #ccc; 
+            border-radius: 6px; 
+            font-size: 16px;
+        }
+        input[type="file"] {
+            padding: 5px 10px;
+        }
+        button { 
+            background-color: #1a73e8; 
+            color: white; 
+            padding: 12px 20px; 
+            border: none; 
+            border-radius: 6px; 
+            cursor: pointer; 
+            margin-top: 30px; 
+            width: 100%;
+            font-size: 18px;
+            transition: background-color 0.3s;
+        }
+        button:hover:not(:disabled) { background-color: #0c56b5; }
+        button:disabled { background-color: #a8c9f5; cursor: not-allowed; }
+        #responseMessage { 
+            margin-top: 25px; 
+            padding: 15px; 
+            border-radius: 6px; 
+            text-align: center; 
+            font-weight: bold; 
+        }
+        .success { background-color: #e6ffed; color: #1e8449; border: 1px solid #1e8449; }
+        .error { background-color: #fcebeb; color: #c0392b; border: 1px solid #c0392b; }
+        .info { background-color: #f0f8ff; color: #2980b9; border: 1px solid #2980b9; }
+    </style>
+</head>
+<body>
+    <h2>🩺 AI Document Analyzer (File Upload)</h2>
+    <p style="text-align: center; color: #555;">Upload a PDF or image of the medical report for AI analysis.</p>
+
+    <form id="reportForm">
+        <label for="email">Recipient Email (Patient):</label>
+        <input type="email" id="email" name="email" required placeholder="patient@example.com">
+
+        <label for="report_file">Upload Medical Report (PDF, JPG, PNG):</label>
+        <input type="file" id="report_file" name="report_file" accept=".pdf,.jpg,.jpeg,.png" required>
+
+        <button type="submit" id="submitButton">Analyze File</button>
+    </form>
+
+    <div id="responseMessage"></div>
+    
+    <script>
+        // CRITICAL: Replace with your actual Starter Lambda URL (including the resource path, e.g., /prod/start)
+        // CORRECT URL for Lambda Function URL (remove trailing slash)
+        const API_GATEWAY_URL = 'https://3z6j8b8ci0.execute-api.eu-north-1.amazonaws.com/prod/analyze';
+        // CRITICAL FIX: Ensures the script runs AFTER the form elements exist
+        document.addEventListener('DOMContentLoaded', function() {
+            const form = document.getElementById('reportForm');
+            const button = document.getElementById('submitButton');
+            const messageDiv = document.getElementById('responseMessage');
+
+            form.addEventListener('submit', async function(e) {
+                e.preventDefault();
+
+                const fileInput = document.getElementById('report_file');
+                const file = fileInput.files[0];
+                const patientEmail = document.getElementById('email').value;
+
+                if (!file) {
+                    messageDiv.textContent = '❌ Error: Please select a file to upload.';
+                    messageDiv.className = 'error';
+                    button.disabled = false;
+                    return;
+                }
+                
+                // --- DEBUGGING OUTPUT IN CONSOLE ---
+                console.log("--- START UPLOAD PROCESS ---");
+                console.log("Filename:", file.name);
+                console.log("Filetype (MIME):", file.type); // Check this MIME type in the console
+                // ----------------------------------
+
+                // 1. Initial State
+                messageDiv.textContent = 'Step 1/3: Requesting secure upload link...';
+                messageDiv.className = 'info';
+                button.disabled = true;
+
+                let uploadData;
+
+                // 2. STAGE 1: Get Presigned URL from Lambda 1 (Starter)
+                try {
+                    const response = await fetch(API_GATEWAY_URL, {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify({
+                            filename: file.name,
+                            filetype: file.type, // Send the exact MIME type
+                            email: patientEmail
+                        })
+                    });
+                    
+                    const res = await response.json();
+
+                    // --- DEBUGGING: See exactly what the server sent ---
+                    console.log("Server Response (Stage 1):", res);
+                    // ---------------------------------------------------
+                    
+                    if (!response.ok) { // Check API Gateway HTTP Status (e.g., 500, 404)
+                        // On an error, Lambda *should* return a 'message' key
+                        throw new Error(res.message || `API Error Status: ${response.status}. Check Lambda 1 logs.`);
+                    }
+
+                    // --- THIS IS THE FIX ---
+                    // Check for a SUCCESSFUL response (it must have a uploadURL)
+                    if (res.uploadURL) {
+                        uploadData = res; // Success! Save the data
+                    }
+                    // Check for a FAILED response (Lambda sent a 200 OK but with an error message)
+                    else if (res.message && res.message.includes('Failed')) { 
+                        throw new Error(res.message);
+                    }
+                    // Check for an UNKNOWN response (200 OK, but no 'uploadURL' or 'message')
+                    else {
+                        throw new Error("Received an unexpected response from server. Check console for details.");
+                    }
+                    // --- END OF FIX ---
+                    
+                } catch (error) {
+                    // This will now show the *real* error message (e.g., "Received an unexpected response...")
+                    messageDiv.textContent = `❌ Error (Stage 1 - Link): Failed to get upload link. Error: ${error.message}`;
+                    messageDiv.className = 'error';
+                    button.disabled = false;
+                    return;
+                }
+
+                // 3. STAGE 2: Upload File Directly to S3 (using the Presigned URL)
+                messageDiv.textContent = 'Step 2/3: Uploading file to S3...';
+
+                try {
+                    const uploadResponse = await fetch(uploadData.uploadURL, {
+                        method: 'PUT',
+                        headers: {
+                            'Content-Type': file.type // CRITICAL: This MUST match the MIME type sent to Lambda 1!
+                        },
+                        body: file
+                    });
+
+                    if (!uploadResponse.ok) {
+                        // Check S3 status code explicitly
+                        console.error("S3 Upload Status:", uploadResponse.status);
+                        
+                        let errorMessage = `S3 Upload failed. Status: ${uploadResponse.status}.`;
+                        if (uploadResponse.status === 403) {
+                            errorMessage += ' Signature/Permission mismatch. Check CORS policy and IAM role.';
+                        }
+                        
+                        throw new Error(errorMessage);
+                    }
+                    
+                } catch (error) {
+                    messageDiv.textContent = `❌ Error (Stage 2 - S3 Upload): ${error.message}`;
+                    messageDiv.className = 'error';
+                    button.disabled = false;
+                    return;
+                }
+                
+                // 4. STAGE 3: Final Success and Pipeline Start Notification
+                // The analysis pipeline (Textract -> SQS -> Lambda 2) is triggered by the file landing in S3.
+                messageDiv.textContent = `✅ Success! Step 3/3: File uploaded. Analysis (ID: ${uploadData.reportId}) started. Email will follow.`;
+                messageDiv.className = 'success';
+                button.disabled = false;
+            });
+        });
+    </script>
+</body>
+</html>
